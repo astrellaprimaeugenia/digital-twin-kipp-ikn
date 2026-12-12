@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Digital Twin KIPP IKN</title>
   <link href="https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
-  <link href="style.css" rel="stylesheet" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="style.css?v=20261212d" rel="stylesheet" />
   <script>window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/";</script>
   <script src="https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/Cesium.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
@@ -32,8 +34,8 @@
   <!-- ================= PANEL KIRI ================= -->
   <aside id="sidebar" class="glass">
     <nav class="tabs">
-      <button data-tab="tLayer" class="active">Layer</button><button data-tab="tBuild">Bangunan</button>
-      <button data-tab="tAnal">Analisis</button><button data-tab="tData">Data</button>
+      <button data-tab="tLayer" class="active"><span class="ti">🗺️</span>Layer</button><button data-tab="tBuild"><span class="ti">🏢</span>Bangunan</button>
+      <button data-tab="tAnal"><span class="ti">📊</span>Analisis</button><button data-tab="tData"><span class="ti">🧾</span>Data</button>
       <button id="sideHide" title="Lipat panel">‹</button>
     </nav>
 
@@ -51,11 +53,12 @@
       <div class="seg hidden" id="pcSeg"><button data-pc="class" class="active">Kelas</button><button data-pc="rgb">RGB asli</button><button data-pc="elev">Elevasi</button></div>
       <p class="note hidden" id="pcNote"></p>
       <label class="sw"><input type="checkbox" id="lyCont"><i></i>Kontur 10 m</label>
-      <label class="sw"><input type="checkbox" id="lySlope"><i></i>Kelas lereng (Van Zuidam)</label>
+      <label class="sw"><input type="checkbox" id="lySlope"><i></i>Kelas lereng</label>
       <label class="sw"><input type="checkbox" id="lyAoi" checked><i></i>Batas AOI</label>
 
       <h3>Data dinamis (API)</h3>
-      <label class="sw"><input type="checkbox" id="lySta" checked><i></i>Indikator cuaca &amp; panah angin</label>
+      <label class="sw"><input type="checkbox" id="lySta" checked><i></i>Indikator cuaca, udara &amp; panah angin</label>
+      <label class="sw"><input type="checkbox" id="lyQuake" checked><i></i>Gempa terkini (USGS)</label>
 
       <h3>Tampilan</h3>
       <label class="rg">Transparansi orthophoto <b id="oaV">100%</b><input type="range" id="oa" min="0" max="100" value="100"></label>
@@ -121,6 +124,22 @@
       </section>
 
       <section class="card">
+        <h4>🌐 Analisis gempa terhadap KIPP <span class="pill">USGS</span></h4>
+        <label class="sw"><input type="checkbox" id="qkRings"><i></i>Cincin jarak &amp; garis ke episentrum</label>
+        <label class="lbl">Kejadian yang dianalisis
+          <select id="qkSel"><option value="auto">Guncangan terbesar di KIPP (otomatis)</option></select></label>
+        <div id="qkCustom" class="hidden grid3 in3">
+          <label class="lbl">Magnitudo<input type="number" id="qkM" value="6.5" min="3" max="9.5" step="0.1"></label>
+          <label class="lbl">Jarak (km)<input type="number" id="qkD" value="150" min="0" max="2000"></label>
+          <label class="lbl">Kedalaman<input type="number" id="qkZ" value="20" min="0" max="700"></label>
+        </div>
+        <div class="tiles"><div><span>Jarak hiposenter</span><b id="qkR">–</b></div><div><span>PGA perkiraan</span><b id="qkPga">–</b></div>
+          <div><span>Intensitas MMI</span><b id="qkMmi">–</b></div><div><span>Dirasakan</span><b id="qkFelt" class="sm">–</b></div></div>
+        <div id="qkOut" class="out"></div>
+        <p class="note">PGA = 1080·e<sup>0,5M</sup>·(R+25)<sup>−1,32</sup> gal, R = jarak hiposenter (Donovan, 1973). MMI dari PGA menurut Wald dkk. (1999). Periode getar bangunan T<sub>a</sub> = 0,1·N (SNI 1726:2019, untuk N ≤ 12 lantai). Magnitudo USGS dipakai apa adanya; tanpa efek tanah setempat — untuk skrining, bukan kajian bahaya gempa.</p>
+      </section>
+
+      <section class="card">
         <h4>☀️ Bayangan matahari</h4>
         <label class="sw"><input type="checkbox" id="sunOn"><i></i>Aktifkan bayangan</label>
         <label class="lbl">Tanggal <input type="date" id="sunDate"></label>
@@ -150,6 +169,8 @@
     <div class="rbody">
       <section class="wcard"><h5>Cuaca · Open-Meteo</h5><div id="wxCard">memuat…</div></section>
       <section class="wcard"><h5>Kualitas udara · Open-Meteo</h5><div id="aqCard">memuat…</div></section>
+      <section class="wcard"><h5>Gempa · USGS</h5><div id="qkCard">memuat…</div>
+        <button id="qkView" class="wide">Lihat sebaran gempa di peta</button></section>
       <section class="wcard"><h5>Tren 72 jam</h5>
         <select id="trendParam"><option value="temperature_2m">Suhu (°C)</option><option value="precipitation">Curah hujan (mm)</option>
           <option value="relative_humidity_2m">Kelembapan (%)</option><option value="wind_speed_10m">Kecepatan angin (km/j)</option>
@@ -178,9 +199,9 @@
   <div id="tourCap" class="glass hidden"></div>
   <div id="modal" class="hidden"><div class="mbox glass"><button class="x" id="mClose">×</button><div id="mBody"></div></div></div>
 
-  <script src="config.js"></script>
-  <script src="terrain.js"></script>
-  <script src="environment.js"></script>
-  <script src="app.js"></script>
+  <script src="config.js?v=20261212d"></script>
+  <script src="terrain.js?v=20261212d"></script>
+  <script src="environment.js?v=20261212d"></script>
+  <script src="app.js?v=20261212d"></script>
 </body>
 </html>

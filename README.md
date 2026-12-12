@@ -86,7 +86,7 @@ CesiumJS (CDN), peta dasar (Esri/OSM/CARTO), dan API lingkungan.
 Fitur web (CesiumJS 1.123): orthophoto, terrain dari DTM sendiri, bangunan LOD1 bertingkat (klik = atribut),
 point cloud terklasifikasi (warna kelas/RGB/elevasi), kontur 10 m, hillshade, kelas lereng, navigasi
 zoom/pan/tilt/orbit + tur, panel Bangunan (warna, filter, statistik, histogram, pencarian), panel Analisis
-(genangan bathtub, bangunan di lereng × hujan, bayangan matahari, profil elevasi), panel Data (kualitas
+(genangan bathtub, bangunan di lereng × hujan, analisis gempa USGS → PGA Donovan 1973 & MMI Wald dkk. 1999 di KIPP + periode getar bangunan SNI 1726:2019, bayangan matahari, profil elevasi), panel Data (kualitas
 point cloud, klasifikasi, model elevasi, validasi, rujukan), data lingkungan live + bilah waktu 72 jam.
 
 ### Versi online (GitHub Pages)
@@ -102,11 +102,12 @@ point cloud, klasifikasi, model elevasi, validasi, rujukan), data lingkungan liv
 |---|---|---|
 | Open-Meteo Forecast API | `api.open-meteo.com/v1/forecast` | suhu, suhu terasa, kelembapan, curah hujan, kode cuaca WMO, tutupan awan, kecepatan/arah/hembusan angin; per jam 24 jam lalu – 48 jam ke depan |
 | Open-Meteo Air Quality API | `air-quality-api.open-meteo.com/v1/air-quality` | US AQI, PM2.5, PM10, CO, NO₂, O₃ |
+| USGS Earthquake Catalog (FDSN) | `earthquake.usgs.gov/fdsnws/event/1/query` | gempa M ≥ 3 dalam radius 800 km, 30 hari: magnitudo, kedalaman, lokasi, waktu |
 
-Data diperbarui otomatis tiap 15 menit (`config.js > api.refreshMinutes`), sesuai interval data
+Ketiganya tanpa API key. Data diperbarui otomatis tiap 15 menit (`config.js > api.refreshMinutes`), sesuai interval data
 "current" Open-Meteo (15 menit). Tanpa API key; batas pemakaian gratis Open-Meteo jauh di atas
-kebutuhan (±192 permintaan/hari untuk 2 endpoint). Di adegan 3D: label cuaca + panah angin di pusat
-AOI; prakiraan hujan dipakai skenario genangan, status lereng × hujan, dan tombol peringatan.
+kebutuhan (±192 permintaan/hari untuk 2 endpoint). Di adegan 3D: label cuaca, PM2.5/AQI, gempa terdekat + panah angin di pusat
+AOI, serta titik episentrum gempa (ukuran = magnitudo, warna = kedalaman); prakiraan hujan dipakai skenario genangan, status lereng × hujan, dan tombol peringatan.
 
 ## Referensi tinggi
 

@@ -22,6 +22,9 @@ window.DT_CONFIG = {
   // Titik permintaan data cuaca (pusat AOI) — indikator 3D & panah angin ditampilkan di sini
   stations: [{ nama: "Pusat KIPP", lon: 116.7092, lat: -0.9726 }],
 
+  // Gempa dari USGS Earthquake Catalog: radius dari pusat AOI, rentang hari, magnitudo minimum
+  quakes: { radiusKm: 800, days: 30, minMag: 3 },
+
   api: {
     refreshMinutes: 15      // Open-Meteo memperbarui data "current" tiap 15 menit
   },
@@ -39,7 +42,10 @@ window.DT_CONFIG = {
     refs: ["Horn (1981) — hillshade & kemiringan lereng", "Van Zuidam (1985) — kelas kemiringan lereng",
            "Biljecki, Ledoux & Stoter (2016) — tingkat detail (LOD) model kota 3D",
            "Peters dkk. (2022) 3D BAG — tinggi atap persentil-70", "Douglas & Peucker (1973) — penyederhanaan garis",
-           "Woebbecke dkk. (1995) — indeks Excess Green (ExG)", "U.S. EPA AirNow — kategori US AQI",
+           "Woebbecke dkk. (1995) — indeks Excess Green (ExG)", "U.S. EPA AirNow — kategori US AQI", "USGS Earthquake Catalog (FDSN Event Web Service) — data gempa; jarak dengan rumus haversine",
+           "Donovan (1973) — percepatan tanah maksimum (PGA) dari magnitudo & jarak hiposenter",
+           "Wald, Quitoriano, Heaton & Kanamori (1999), Earthquake Spectra 15(3) — konversi PGA ke intensitas MMI",
+           "SNI 1726:2019 — periode fundamental pendekatan Ta = 0,1N",
            "BMKG — kategori curah hujan harian", "Chow, Maidment & Mays (1988) — metode rasional, koefisien limpasan C",
            "Usulan penyusun: pemecahan tingkat bangunan, cincin lereng 10–30 m, matriks lereng × hujan, genangan bathtub"]
   }

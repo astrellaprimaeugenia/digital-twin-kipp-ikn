@@ -1,6 +1,7 @@
 // Data lingkungan dinamis (Tahap D)
 // Sumber 1: Open-Meteo Forecast API     -> cuaca di pusat AOI
 // Sumber 2: Open-Meteo Air Quality API  -> PM2.5, PM10, CO, NO2, O3, US AQI
+// Sumber 3: USGS Earthquake Catalog (FDSN Event API) -> gempa di sekitar IKN (magnitudo, kedalaman, lokasi)
 (function () {
   const TZ = "Asia/Makassar"; // WITA (UTC+8)
 
@@ -31,7 +32,7 @@
       this.v = viewer; this.cfg = cfg; this.heightAt = heightAt;
       this.ds = new Cesium.CustomDataSource("environment"); viewer.dataSources.add(this.ds);
       this.rows = []; this.nowIdx = BACK; this.idx = BACK; this.count = 0;
-      this.show = { stations: true };
+      this.show = { stations: true, quakes: true };
       this.onUpdate = null; this.nextAt = null;
     }
 
@@ -46,11 +47,15 @@
       const c = this.cfg.center;
       const a = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + c.lat + "&longitude=" + c.lon +
         "&current=us_aqi,pm2_5,pm10,carbon_monoxide,nitrogen_dioxide,ozone&hourly=pm2_5,us_aqi&past_days=1&forecast_days=3" + tz;
-      const jobs = [getJson(w), getJson(a)];
+      const q = this.cfg.quakes, since = new Date(Date.now() - q.days * 864e5).toISOString().slice(0, 10);
+      const g = "https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude=" + c.lat + "&longitude=" + c.lon +
+        "&maxradiuskm=" + q.radiusKm + "&minmagnitude=" + q.minMag + "&starttime=" + since + "&orderby=time";
+      const jobs = [getJson(w), getJson(a), getJson(g)];
       const r = await Promise.allSettled(jobs);
       const wx = r[0].status === "fulfilled" ? r[0].value : null;
       return { stations: wx ? (Array.isArray(wx) ? wx : [wx]) : null,
         air: r[1].status === "fulfilled" ? r[1].value : null,
+        quakes: r[2].status === "fulfilled" ? r[2].value.features : null,
         errors: r.filter((x) => x.status === "rejected").map((x) => String(x.reason.message)) };
     }
 
@@ -89,6 +94,15 @@
       }, 1000);
     }
 
+    // Gempa terdekat dari pusat AOI; jarak lingkaran besar (rumus haversine, R bumi 6371 km)
+    nearestQuake() {
+      const qs = this.data && this.data.quakes; if (!qs || !qs.length) return null;
+      const c = this.cfg.center, rad = Math.PI / 180;
+      const km = (lon, lat) => { const a = Math.sin((lat - c.lat) * rad / 2) ** 2 + Math.cos(c.lat * rad) * Math.cos(lat * rad) * Math.sin((lon - c.lon) * rad / 2) ** 2;
+        return 2 * 6371 * Math.asin(Math.sqrt(a)); };
+      return qs.map((f) => ({ f, km: km(f.geometry.coordinates[0], f.geometry.coordinates[1]) })).sort((x, y) => x.km - y.km)[0];
+    }
+
     // Akumulasi hujan prakiraan n jam ke depan (mm) dari stasiun pusat
     rainNext(n) {
       return this.rows.slice(this.nowIdx, this.nowIdx + n).reduce((a, r) => a + (r.precipitation || 0), 0);
@@ -115,6 +129,17 @@
           row("CO", Math.round(a.carbon_monoxide) + " µg/m³") + row("NO₂", a.nitrogen_dioxide.toFixed(1) + " µg/m³") +
           row("O₃", a.ozone.toFixed(1) + " µg/m³");
       } else $("aqCard").innerHTML = "<p class='muted'>API kualitas udara tidak merespons.</p>";
+      const qs = d.quakes, qc = this.cfg.quakes;
+      if (qs) {
+        const near = this.nearestQuake(), big = qs.reduce((m, f) => (!m || f.properties.mag > m.properties.mag ? f : m), null);
+        const when = (t) => new Date(t).toLocaleDateString("id-ID", { day: "2-digit", month: "short", timeZone: TZ });
+        $("qkCard").innerHTML = "<div class='big'>" + qs.length + "<small>gempa M ≥ " + qc.minMag + " · " + qc.days + " hari · radius " + qc.radiusKm + " km</small></div>" +
+          (qs.length ? row("Terbesar", "M" + big.properties.mag.toFixed(1) + " · " + when(big.properties.time)) +
+            row("Terdekat", "M" + near.f.properties.mag.toFixed(1) + " · " + Math.round(near.km) + " km") +
+            qs.slice(0, 3).map((f) => "<div class='kv'><span>" + when(f.properties.time) + " · M" + f.properties.mag.toFixed(1) + "</span><b>" +
+              f.properties.place.replace(", Indonesia", "") + "</b></div>").join("")
+            : "<p class='muted'>Tidak ada gempa tercatat pada rentang ini.</p>");
+      } else $("qkCard").innerHTML = "<p class='muted'>API gempa USGS tidak merespons.</p>";
       $("envUpdated").textContent = new Date().toLocaleTimeString("id-ID", { timeZone: TZ }) + " WITA";
       $("envCount").textContent = this.count;
     }
@@ -130,9 +155,11 @@
         E.add({ position: Cesium.Cartesian3.fromDegrees(s.lon, s.lat, g + 95),
           point: { pixelSize: 11, color: Cesium.Color.fromCssColorString("#22c55e"), outlineColor: Cesium.Color.WHITE, outlineWidth: 2,
             disableDepthTestDistance: Number.POSITIVE_INFINITY },
-          label: { text: s.nama + "\n" + v.t.toFixed(1) + "°C · " + v.ws.toFixed(1) + " km/j " + compass(v.wd) + (v.p > 0 ? "\nhujan " + v.p.toFixed(1) + " mm" : ""),
-            font: "600 14px Segoe UI, sans-serif", fillColor: Cesium.Color.WHITE, showBackground: true,
-            backgroundColor: Cesium.Color.fromCssColorString("#0b111de0"), backgroundPadding: new Cesium.Cartesian2(9, 6),
+          label: { text: s.nama + "\n" + v.t.toFixed(1) + "°C · " + v.ws.toFixed(1) + " km/j " + compass(v.wd) + (v.p > 0 ? " · hujan " + v.p.toFixed(1) + " mm" : "") +
+              (k === 0 && r.pm2_5 != null ? "\nPM2.5 " + r.pm2_5.toFixed(1) + " µg/m³ · AQI " + r.us_aqi + " (" + aqiCat(r.us_aqi).name + ")" : "") +
+              (k === 0 && this.nearestQuake() ? "\nGempa terdekat: M" + this.nearestQuake().f.properties.mag.toFixed(1) + ", " + Math.round(this.nearestQuake().km) + " km" : ""),
+            font: "600 14px Plus Jakarta Sans, Segoe UI, sans-serif", fillColor: Cesium.Color.WHITE, showBackground: true,
+            backgroundColor: Cesium.Color.fromCssColorString("#0b111de6"), backgroundPadding: new Cesium.Cartesian2(9, 6),
             pixelOffset: new Cesium.Cartesian2(0, -16), verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
             disableDepthTestDistance: Number.POSITIVE_INFINITY, scaleByDistance: new Cesium.NearFarScalar(800, 1, 9000, 0.6) } });
         E.add({ polyline: { positions: Cesium.Cartesian3.fromDegreesArrayHeights([s.lon, s.lat, g, s.lon, s.lat, g + 90]),
@@ -142,6 +169,17 @@
         const dLat = L * Math.cos(rad) / 111320, dLon = L * Math.sin(rad) / (111320 * Math.cos(Cesium.Math.toRadians(s.lat)));
         E.add({ polyline: { positions: Cesium.Cartesian3.fromDegreesArrayHeights([s.lon, s.lat, g + 90, s.lon + dLon, s.lat + dLat, g + 90]),
           width: 16, material: new Cesium.PolylineArrowMaterialProperty(Cesium.Color.fromCssColorString("#38bdf8")) } });
+      });
+      // Episentrum gempa USGS: ukuran ∝ magnitudo, warna menurut kedalaman (dangkal < 70 km merah, menengah < 300 km oranye, dalam kuning)
+      if (this.show.quakes && this.data.quakes) this.data.quakes.forEach((f) => {
+        const [lon, lat, dep] = f.geometry.coordinates, m = f.properties.mag;
+        const col = dep < 70 ? "#ef4444" : dep < 300 ? "#f97316" : "#facc15";
+        E.add({ name: "Gempa M" + m.toFixed(1), position: Cesium.Cartesian3.fromDegrees(lon, lat, 0),
+          point: { pixelSize: 8 + (m - 3) * 6, color: Cesium.Color.fromCssColorString(col).withAlpha(0.85), outlineColor: Cesium.Color.WHITE,
+            outlineWidth: 1.5, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+          label: { text: "M" + m.toFixed(1) + " · " + Math.round(dep) + " km", font: "600 13px Plus Jakarta Sans, Segoe UI, sans-serif", fillColor: Cesium.Color.WHITE,
+            showBackground: true, backgroundColor: Cesium.Color.fromCssColorString("#0b111dcc"), pixelOffset: new Cesium.Cartesian2(0, -18),
+            disableDepthTestDistance: Number.POSITIVE_INFINITY, distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 4.0e6) } });
       });
       this.v.scene.requestRender();
     }

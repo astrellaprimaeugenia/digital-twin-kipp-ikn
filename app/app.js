@@ -233,7 +233,8 @@
       "<div><span>Volume LOD1</span><b>" + fmt(r.vol) + " m³</b></div><div><span>Lereng sekitar</span><b>" + (r.slope != null ? fmt(r.slope, 1) + "% " + vz(r.slope).n : "–") + "</b></div></div>" +
       (r.parts.length > 1 ? "<p><b>Bagian (" + r.nTier + " tingkat):</b> " + [...r.parts].sort((x, y) => x.tier - y.tier)
         .map((q) => q.bagian + " " + fmt(q.tinggi_m, 1) + " m").join(" · ") + "</p>" : "") +
-      kv("Status lereng × hujan 24 j", riskOf(r) + " (hujan " + fmt(rain24, 1) + " mm)") + kv("Asal geometri", p.asal || "–") +
+      kv("Status lereng × hujan 24 j", riskOf(r) + " (hujan " + fmt(rain24, 1) + " mm)") +
+      kv("Periode getar T<sub>a</sub> = 0,1·N", floors(r) <= 12 ? fmt(0.1 * floors(r), 1) + " s" : "N &gt; 12, perlu analisis") + kv("Asal geometri", p.asal || "–") +
       "<p class='note'>Tinggi = persentil-70 nDSM (DSM tanpa vegetasi − DTM) per bagian; elevasi = tinggi orthometrik (MSL). Sumber: LiDAR 25 cm.</p>" +
       "<div class='acts'><button class='wide' id='dcFly'>Terbang ke sini</button><button class='wide' id='dcList'>Lihat di daftar</button></div>";
     card.classList.remove("hidden");
@@ -247,7 +248,7 @@
 
   // ---------- Lingkungan & timeline ----------
   const env = new EnvironmentLayer(viewer, cfg, heightAt);
-  env.onUpdate = () => { refreshRain(); };
+  env.onUpdate = () => { try { refreshQuake(); } catch (e) { /* belum siap */ } refreshRain(); };
   env.start();
   $("envRefresh").onclick = () => env.refresh();
   $("timeSlider").oninput = (e) => env.setHour(+e.target.value);
@@ -334,6 +335,9 @@
   bind("lyBuild", (on) => (buildings.show = on));
   bind("lyCont", async (on) => { contourLines.show = on; if (on && !contourLines.length) await drawContours(); scene.requestRender(); });
   bind("lySta", (on) => { env.show.stations = on; env.render3D(); });
+  bind("lyQuake", (on) => { env.show.quakes = on; env.render3D(); });
+  $("qkView").onclick = () => { stopOrbit(); cam.flyTo({ destination: Cesium.Cartesian3.fromDegrees(cfg.center.lon, cfg.center.lat - 9, 2.2e6),
+    orientation: { heading: 0, pitch: Cesium.Math.toRadians(-60), roll: 0 }, duration: 2.5 }); };
   bind("qGap", (on) => (gapL.show = on));
   bind("qCov", (on) => (covL.show = on));
   bind("hq", (on) => { viewer.resolutionScale = on ? window.devicePixelRatio : Math.min(window.devicePixelRatio, 1);
@@ -405,8 +409,8 @@
     "<li><b>Klik bangunan</b> untuk melihat atribut (ID, jenis, tinggi, elevasi, luas, volume, bagian bertingkat).</li>" +
     "<li><b>Layer:</b> nyalakan/matikan orthophoto, terrain DTM, bangunan, point cloud (warna kelas/RGB/elevasi), kontur, hillshade, lereng, indikator cuaca.</li>" +
     "<li><b>Bangunan:</b> ganti mode warna, filter tinggi, lihat statistik &amp; histogram, cari bangunan.</li>" +
-    "<li><b>Analisis:</b> simulasi genangan, bangunan di lereng × hujan, bayangan matahari, profil elevasi.</li>" +
-    "<li><b>Data:</b> kualitas point cloud, klasifikasi, model elevasi, validasi, metode &amp; rujukan.</li>" +
+    "<li><b>Analisis:</b> simulasi genangan, bangunan di lereng × hujan, analisis gempa (PGA &amp; MMI di KIPP dari data USGS), bayangan matahari, profil elevasi.</li>" +
+    "<li><b>Data:</b> kualitas point cloud, klasifikasi, model elevasi, validasi.</li>" +
     "<li><b>Bilah waktu:</b> ▶ memutar data 72 jam; indikator 3D dan grafik tren ikut berubah. Data API diperbarui otomatis tiap " + cfg.api.refreshMinutes + " menit.</li></ul>");
 
   // ---------- Tur ----------
@@ -418,7 +422,7 @@
     { t: "<b>Relief kawasan</b> — elevasi DTM " + (dtm ? fmt(dtm.min, 0) + "–" + fmt(dtm.max, 0) : "") + " m MSL, exaggerasi 2×.",
       go: () => { $("ex").value = 2; $("ex").oninput({ target: $("ex") }); cam.flyTo({ destination: Cesium.Cartesian3.fromDegrees(cfg.center.lon + 0.02, cfg.center.lat - 0.024, 1000),
         orientation: { heading: Cesium.Math.toRadians(-40), pitch: Cesium.Math.toRadians(-20), roll: 0 }, duration: 3 }); }, w: 6500 },
-    { t: "<b>Data live</b> — cuaca, arah angin, dan kualitas udara dari Open-Meteo API, diperbarui otomatis.",
+    { t: "<b>Data live</b> — cuaca, angin, dan kualitas udara (Open-Meteo) serta gempa (USGS), diperbarui otomatis.",
       go: () => { $("ex").value = 1; $("ex").oninput({ target: $("ex") }); cam.flyTo({ destination: aoiRect, duration: 3 }); }, w: 5500 }];
   let tourT = null;
   function stopTour() { if (!tourT) return; clearTimeout(tourT); tourT = null; $("tourCap").classList.add("hidden"); $("btnTour").classList.remove("on"); }
@@ -506,13 +510,17 @@
     const w = [], f24 = env.rainNext(24), a = env.data && env.data.air && env.data.air.current;
     if (f24 >= 50) w.push("Prakiraan hujan 24 jam " + fmt(f24, 1) + " mm (kategori BMKG: " + bmkg(f24) + ").");
     if (a && a.us_aqi > 100) w.push("US AQI " + a.us_aqi + " — " + aqiCat(a.us_aqi).name + ".");
+    const nq = env.nearestQuake();
+    if (nq && nq.f.properties.mag >= 5 && nq.km <= 300) w.push("Gempa M" + nq.f.properties.mag.toFixed(1) + " berjarak " + Math.round(nq.km) + " km dari KIPP (USGS).");
+    const qs0 = window.__quakeShake && window.__quakeShake();
+    if (qs0 && qs0.I >= 5) w.push("Perkiraan guncangan di KIPP MMI " + qs0.I.toFixed(1) + " dari gempa M" + qs0.M.toFixed(1) + " (Donovan 1973; Wald dkk. 1999).");
     const keep = rain24; rain24 = f24;
     const risky = recs.filter((r) => ["Siaga", "Bahaya"].includes(riskOf(r))); rain24 = keep;
     if (risky.length) w.push(risky.length + " bangunan berstatus Siaga/Bahaya (lereng × prakiraan hujan 24 jam).");
     $("warnCount").textContent = w.length;
     $("btnWarn").className = "tbtn " + (w.length ? "bad" : "ok");
     $("btnWarn").onclick = () => modal("<h2>Peringatan</h2>" + (w.length ? "<ul><li>" + w.join("</li><li>") + "</li></ul>" :
-      "<p>Tidak ada peringatan. Dicek: prakiraan hujan 24 jam ≥ 50 mm (lebat, BMKG), US AQI &gt; 100, dan bangunan berstatus Siaga/Bahaya.</p>"));
+      "<p>Tidak ada peringatan. Dicek: prakiraan hujan 24 jam ≥ 50 mm (lebat, BMKG), US AQI &gt; 100, bangunan berstatus Siaga/Bahaya, gempa M ≥ 5 dalam radius 300 km (USGS), dan perkiraan guncangan di KIPP MMI ≥ V.</p>"));
   }
 
   // ---------- Analisis 3: bayangan matahari ----------
@@ -552,6 +560,92 @@
     pfMode = false; $("pfBtn").classList.remove("on"); setTimeout(() => (viewer.selectedEntity = undefined), 0);
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
+  // ---------- Analisis 5: gempa terhadap KIPP ----------
+  // PGA: Donovan (1973) a = 1080·e^(0,5M)·(R+25)^−1,32 [gal], R = jarak hiposenter (km).
+  // MMI: Wald, Quitoriano, Heaton & Kanamori (1999): I = 3,66·log PGA − 1,66 (V–VIII); I = 2,20·log PGA + 1,00 (< V); PGA dalam cm/s².
+  // Periode getar pendekatan Ta = 0,1·N (SNI 1726:2019 ps. 7.8.2.1, N ≤ 12 tingkat).
+  const ROM = ["I", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
+  const FELT = ["", "Tidak terasa", "Lemah", "Lemah", "Ringan", "Sedang", "Kuat", "Sangat kuat", "Merusak", "Hebat", "Ekstrem", "Ekstrem", "Ekstrem"];
+  const MMI_COL = (i) => i < 3 ? "#94a3b8" : i < 4 ? "#38bdf8" : i < 5 ? "#a3e635" : i < 6 ? "#facc15" : i < 7 ? "#fb923c" : "#ef4444";
+  const kmFrom = (lon, lat) => { const r = Math.PI / 180, c = cfg.center;
+    const a = Math.sin((lat - c.lat) * r / 2) ** 2 + Math.cos(c.lat * r) * Math.cos(lat * r) * Math.sin((lon - c.lon) * r / 2) ** 2;
+    return 2 * 6371 * Math.asin(Math.sqrt(a)); };
+  const shake = (M, epi, dep) => {
+    const R = Math.hypot(epi, dep), pga = 1080 * Math.exp(0.5 * M) * Math.pow(R + 25, -1.32);
+    let I = 3.66 * Math.log10(pga) - 1.66; if (I < 5) I = 2.2 * Math.log10(pga) + 1.0;
+    I = Math.max(1, Math.min(12, I)); return { R, pga, I, iR: Math.round(I) };
+  };
+  const qa = new Cesium.CustomDataSource("analisisGempa"); viewer.dataSources.add(qa);
+  let qList = [], qSig = "";
+  const quakeList = () => ((env.data && env.data.quakes) || []).map((f) => {
+    const [lon, lat, dep] = f.geometry.coordinates, epi = kmFrom(lon, lat), M = f.properties.mag;
+    return { f, lon, lat, dep: Math.max(0, dep), epi, M, ...shake(M, epi, Math.max(0, dep)) };
+  }).sort((a, c) => c.pga - a.pga);
+  function drawQuakeGeo(q) {
+    qa.entities.removeAll();
+    if (!$("qkRings").checked) { scene.requestRender(); return; }
+    const c = cfg.center, rad = Math.PI / 180;
+    [100, 300, 500, cfg.quakes.radiusKm].forEach((d) => {
+      const pts = []; const dr = d / 6371;
+      for (let k = 0; k <= 120; k++) { const br = k * 3 * rad, la1 = c.lat * rad;
+        const la2 = Math.asin(Math.sin(la1) * Math.cos(dr) + Math.cos(la1) * Math.sin(dr) * Math.cos(br));
+        const lo2 = c.lon * rad + Math.atan2(Math.sin(br) * Math.sin(dr) * Math.cos(la1), Math.cos(dr) - Math.sin(la1) * Math.sin(la2));
+        pts.push(lo2 / rad, la2 / rad); }
+      qa.entities.add({ polyline: { positions: Cesium.Cartesian3.fromDegreesArray(pts), width: 1.5,
+        material: new Cesium.PolylineDashMaterialProperty({ color: C("#fbbf24").withAlpha(0.8), dashLength: 14 }) } });
+      qa.entities.add({ position: Cesium.Cartesian3.fromDegrees(c.lon, c.lat - d / 111.2), label: { text: d + " km", font: "600 13px Plus Jakarta Sans, sans-serif",
+        fillColor: C("#fbbf24"), showBackground: true, backgroundColor: C("#0b111dcc"), disableDepthTestDistance: Infinity } });
+    });
+    if (q) qa.entities.add({ polyline: { positions: Cesium.Cartesian3.fromDegreesArray([c.lon, c.lat, q.lon, q.lat]), width: 4, arcType: Cesium.ArcType.GEODESIC,
+      material: new Cesium.PolylineGlowMaterialProperty({ color: C(MMI_COL(q.I)), glowPower: 0.25 }) } });
+    scene.requestRender();
+  }
+  function refreshQuake() {
+    const qs = (env.data && env.data.quakes) || [];
+    const sig = qs.map((f) => f.id).join(",");
+    if (sig !== qSig) {             // daftar gempa berubah → isi ulang pilihan
+      qSig = sig; qList = quakeList(); const sel = $("qkSel"), keep = sel.value;
+      const when = (t) => new Date(t).toLocaleDateString("id-ID", { day: "2-digit", month: "short", timeZone: "Asia/Makassar" });
+      sel.innerHTML = "<option value='auto'>Guncangan terbesar di KIPP (otomatis)</option>" +
+        qList.map((q, i) => "<option value='" + i + "'>M" + q.M.toFixed(1) + " · " + when(q.f.properties.time) + " · " + Math.round(q.epi) + " km</option>").join("") +
+        "<option value='custom'>Skenario sendiri…</option>";
+      sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "auto";
+    }
+    const v = $("qkSel").value; $("qkCustom").classList.toggle("hidden", v !== "custom");
+    let q = null;
+    if (v === "custom") { const M = +$("qkM").value, epi = +$("qkD").value, dep = +$("qkZ").value; q = { M, epi, dep, ...shake(M, epi, dep) }; }
+    else q = v === "auto" ? qList[0] : qList[+v];
+    if (!q) { ["qkR", "qkPga", "qkMmi", "qkFelt"].forEach((id) => ($(id).textContent = "–"));
+      $("qkOut").innerHTML = "<p class='muted'>" + (env.data ? "Tidak ada gempa dalam rentang data." : "Menunggu data USGS…") + "</p>"; drawQuakeGeo(null); return; }
+    $("qkR").textContent = fmt(q.R) + " km";
+    $("qkPga").innerHTML = fmt(q.pga, q.pga < 10 ? 2 : 1) + " gal <small>(" + fmt(q.pga / 980.665, 4) + " g)</small>";
+    $("qkMmi").innerHTML = "<span style='color:" + MMI_COL(q.I) + "'>" + ROM[q.iR] + "</span> <small>(" + fmt(q.I, 1) + ")</small>";
+    $("qkFelt").textContent = FELT[q.iR];
+    // ringkasan seluruh kejadian
+    const cls = (arr, f, labels) => labels.map((l, i) => [l, arr.filter((x) => f(x) === i).length]);
+    const mag = cls(qList, (x) => x.M < 4 ? 0 : x.M < 5 ? 1 : x.M < 6 ? 2 : 3, ["M 3–4", "M 4–5", "M 5–6", "M ≥ 6"]);
+    const dep = cls(qList, (x) => x.dep < 70 ? 0 : x.dep < 300 ? 1 : 2, ["Dangkal < 70 km", "Menengah 70–300 km", "Dalam > 300 km"]);
+    const bars = (rows, cols) => rows.map(([k, n], i) => "<div class='kv'><span>" + k + "</span><b>" + n + "</b></div><div class='bar'><i style='width:" +
+      (qList.length ? Math.max(2, n / qList.length * 100) : 0) + "%;background:" + cols[i] + "'></i></div>").join("");
+    const N = recs.map(floors), ta = [N.filter((n) => n <= 5).length, N.filter((n) => n > 5 && n <= 12).length, N.filter((n) => n > 12).length];
+    $("qkOut").innerHTML = (qList.length ? "<h3>5 kejadian berdampak terbesar di KIPP</h3><table><tr><td class='muted'>Kejadian</td><td class='muted'>PGA · MMI</td></tr>" +
+      qList.slice(0, 5).map((x, i) => "<tr class='qrow' data-i='" + qList.indexOf(x) + "'><td>M" + x.M.toFixed(1) + " · " + Math.round(x.epi) + " km · " + Math.round(x.dep) +
+        " km dlm</td><td>" + fmt(x.pga, 2) + " gal · <span style='color:" + MMI_COL(x.I) + "'>" + ROM[x.iR] + "</span></td></tr>").join("") + "</table>" +
+      "<h3>Sebaran magnitudo (" + qList.length + " kejadian)</h3>" + bars(mag, ["#38bdf8", "#facc15", "#fb923c", "#ef4444"]) +
+      "<h3>Sebaran kedalaman</h3>" + bars(dep, ["#ef4444", "#fb923c", "#facc15"]) : "") +
+      "<h3>Periode getar bangunan KIPP (T<sub>a</sub> = 0,1·N)</h3><div class='status three'>" +
+      "<div style='background:#38bdf822;color:#7dd3fc'><b>" + ta[0] + "</b>≤ 5 lantai<br>T<sub>a</sub> ≤ 0,5 s</div>" +
+      "<div style='background:#fbbf2422;color:#fbbf24'><b>" + ta[1] + "</b>6–12 lantai<br>0,6–1,2 s</div>" +
+      "<div style='background:#fb923c22;color:#fb923c'><b>" + ta[2] + "</b>&gt; 12 lantai<br>rumus tak berlaku</div></div>";
+    document.querySelectorAll("#qkOut .qrow").forEach((tr) => (tr.onclick = () => { $("qkSel").value = tr.dataset.i; refreshQuake(); }));
+    drawQuakeGeo(v === "custom" ? null : q);
+  }
+  $("qkSel").onchange = refreshQuake;
+  ["qkM", "qkD", "qkZ"].forEach((id) => ($(id).oninput = refreshQuake));
+  bind("qkRings", (on) => { refreshQuake(); if (on) $("qkView").click(); });
+  window.__quakeShake = () => qList[0] || null;
+  refreshQuake();
+
   // ---------- Tab Data: kualitas & metadata ----------
   try {
     const q = await (await fetch(cfg.data.quality)).json(), D = cfg.dataInfo;
@@ -571,8 +665,7 @@
       row("Terrain di web", "DTM diresample ±5 m") + "</table>" +
       "<h3>Validasi</h3><table class='dtab'>" + D.validation.map((v) => row(v[0], v[1])).join("") +
       row("Bangunan", recs.length + " gedung (" + nM + " digitasi manual, " + (recs.length - nM) + " otomatis LiDAR), " +
-        recs.reduce((a, r) => a + r.parts.length, 0) + " bagian") + "</table>" +
-      "<h3>Metode &amp; rujukan</h3><ul class='note'>" + D.refs.map((r) => "<li>" + r + "</li>").join("") + "</ul>";
+        recs.reduce((a, r) => a + r.parts.length, 0) + " bagian") + "</table>";
   } catch (e) { $("dataBody").innerHTML = "<p class='note'>Data kualitas tidak dimuat.</p>"; console.warn(e); }
 
   status("DTM " + (dtm ? "aktif" : "–") + " · API live");
