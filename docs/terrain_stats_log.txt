@@ -1,0 +1,20 @@
+{
+  "dtm_min": 1.0125808715820312,
+  "dtm_max": 70.12889862060547,
+  "dtm_mean": 27.039969428513242,
+  "slope_mean_deg": 9.01774852528791,
+  "slope_classes_vanzuidam": {
+    "0–2% datar": 37.19,
+    "2–7% landai": 155.24,
+    "7–15% miring": 127.55,
+    "15–30% agak curam": 152.65,
+    "30–70% curam": 88.14,
+    ">70% sangat curam": 2.21
+  },
+  "unit_slope_classes": "hektar",
+  "pixel_size_m": [
+    1.0,
+    1.0
+  ],
+  "valid_pixels": 5629799
+}

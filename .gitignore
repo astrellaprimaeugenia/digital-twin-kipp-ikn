@@ -1,0 +1,5 @@
+work/
+*.npy
+__pycache__/
+
+.git_rusak/

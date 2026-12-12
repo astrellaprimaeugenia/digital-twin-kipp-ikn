@@ -1,0 +1,3 @@
+# Indeks (0-based) footprint di data/footprints_utm_kandidat.geojson yang dipilih manual setelah ditumpang-susun di atas orthophoto
+0,5,10,11,12,16,17,25,27,32,33,42,43,44,45,48,66,69,71,72,73,74,76,79,80,88,89,92,96,100,102,113,121,123,128,131,133,134,135,140,143,144,145,150,151,156,159,162,163,164,169,170,172,173,176,181,182,185
+# QA visual (06/12): kandidat 61 (tajuk pohon) dan 84 (jalan layang) dibuang; kandidat 33 dipotong bagian jembatannya.
